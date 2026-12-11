@@ -1,10 +1,75 @@
-import OpenAI from "openai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { config } from "../../config.js";
 import { db } from "../../db.js";
 
-const openai = new OpenAI({
-  apiKey: config.OPENAI_API_KEY,
-});
+const EMBEDDING_DIMENSIONS = 768;
+
+function fnv1aHash(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+function createMockEmbedding(text: string): number[] {
+  const vector = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
+  const normalized = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  const tokens = normalized
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 2);
+
+  const features = tokens.length > 0 ? tokens : [normalized];
+
+  for (const token of features) {
+    const hash = fnv1aHash(token);
+    const index = hash % EMBEDDING_DIMENSIONS;
+    const sign = (hash & 1) === 0 ? 1 : -1;
+    vector[index] += sign;
+  }
+
+  let norm = 0;
+  for (let i = 0; i < vector.length; i++) {
+    norm += vector[i] * vector[i];
+  }
+  norm = Math.sqrt(norm);
+
+  if (norm === 0) {
+    vector[0] = 1;
+    return vector;
+  }
+
+  return vector.map((value) => value / norm);
+}
+
+async function createQueryEmbedding(query: string): Promise<number[]> {
+  if (config.EMBEDDING_PROVIDER === "mock") {
+    return createMockEmbedding(query.trim());
+  }
+
+  if (!config.GEMINI_API_KEY) {
+    throw new Error("GEMINI_API_KEY é obrigatória quando EMBEDDING_PROVIDER=gemini.");
+  }
+
+  const genAI = new GoogleGenerativeAI(config.GEMINI_API_KEY);
+  const model = genAI.getGenerativeModel({
+    model: config.GEMINI_EMBEDDING_MODEL,
+  });
+  const embeddingResponse = await model.embedContent(query);
+
+  const embedding = embeddingResponse.embedding?.values;
+
+  if (!embedding || embedding.length !== EMBEDDING_DIMENSIONS) {
+    throw new Error("O provedor retornou um embedding inválido.");
+  }
+
+  return embedding;
+}
 
 export interface SearchResult {
   chunkId: string;
@@ -20,17 +85,7 @@ export async function searchDocuments(
   query: string,
   limit: number
 ): Promise<SearchResult[]> {
-  const embeddingResponse = await openai.embeddings.create({
-    model: config.OPENAI_EMBEDDING_MODEL,
-    input: query,
-    encoding_format: "float",
-  });
-
-  const embedding = embeddingResponse.data[0]?.embedding;
-
-  if (!embedding || embedding.length !== 1536) {
-    throw new Error("O provedor retornou um embedding inválido.");
-  }
+  const embedding = await createQueryEmbedding(query);
 
   const vectorLiteral = `[${embedding.join(",")}]`;
 

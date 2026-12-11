@@ -7,7 +7,7 @@ Assistente de documentação com RAG e ações seguras. Este projeto será desen
 - [x] **Fase 1 — Configuração do ambiente local**
 - [x] **Fase 2 — Autenticação, RBAC e estrutura base da API**
 - [x] **Fase 3 — Upload e processamento assíncrono de documentos**
-- [ ] Fase 4 — RAG com PostgreSQL e pgvector
+- [x] **Fase 4 — RAG com PostgreSQL e pgvector**
 - [ ] Fase 5 — Chat com streaming
 - [ ] Fase 6 — Tool calling, validação e aprovação de ações
 - [ ] Fase 7 — Observabilidade
@@ -554,6 +554,75 @@ Bloqueado sem token
 
 ---
 
+# Fase 4 — RAG com PostgreSQL e pgvector
+
+## Objetivo
+
+Implementar a indexação vetorial de chunks no PostgreSQL com `pgvector` e um endpoint de busca híbrida (vetorial + texto completo) com isolamento multi-tenant:
+
+- **Provedor de embeddings configurável (`EMBEDDING_PROVIDER`)**:
+  - `mock` (padrão para desenvolvimento local): gerador determinístico de vetores de **768 dimensões** normalizados em L2, permitindo testar todo o fluxo real de `pgvector`, HNSW e RRF sem dependência de chave externa.
+  - `gemini`: integração via `@google/generative-ai` configurável por `GEMINI_API_KEY` e `GEMINI_EMBEDDING_MODEL`.
+- **Migrações de índices e vetores**:
+  - `migrations/003_rag_indexes.sql`: criação do índice **HNSW** (`vector_cosine_ops`) para busca vetorial aproximada, índice **GIN** (`to_tsvector('simple', content)`) para Full-Text Search e índice composto por tenant/documento.
+  - `migrations/004_gemini_vector_dimensions.sql`: ajuste da coluna `document_chunks.embedding` para `vector(768)` e recriação do índice HNSW.
+- **Indexação assíncrona no Worker**:
+  - Job `embed-document` enfileirado automaticamente após o chunking (`process-document`).
+  - Script `npm run index:existing --workspace=apps/worker` para reindexar documentos já concluídos que ainda não possuam embeddings.
+- **Busca híbrida com Reciprocal Rank Fusion (RRF)**:
+  - Endpoint `POST /rag/search` protegido por JWT e RBAC (`documents:read`), combinando ranking vetorial (`<=>`) e busca textual (`websearch_to_tsquery` + `ts_rank_cd`) filtrados por `organization_id`.
+
+## Variáveis de ambiente da Fase 4
+
+```env
+# LLM Provider (mock | gemini)
+EMBEDDING_PROVIDER=mock
+GEMINI_API_KEY=
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_CHAT_MODEL=gemini-1.5-flash
+```
+
+## Endpoints de RAG
+
+| Método | Endpoint | Protegido? | Permissão / Requisito | Descrição |
+| --- | --- | :---: | --- | --- |
+| `POST` | `/rag/search` | Sim | `documents:read` | Executa busca híbrida (vetorial + full-text com RRF) nos chunks da organização |
+
+## Como testar a Fase 4
+
+Com a infraestrutura Docker, a API (`npm run dev:api`) e o Worker (`npm run dev:worker`) em execução:
+
+1. Aplicar as migrações mais recentes:
+   ```powershell
+   npm run db:migrate
+   ```
+
+2. Enviar um documento de teste (ou indexar documentos já existentes):
+   ```powershell
+   .\test-fase-3.ps1
+   npm run index:existing --workspace=apps/worker
+   ```
+
+3. Autenticar e consultar `POST /rag/search`:
+   ```powershell
+   $auth = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/auth/login" -ContentType "application/json" -Body '{"email":"admin@docops.local","password":"Admin123456!"}'
+   $token = $auth.data.accessToken
+
+   Invoke-RestMethod -Method Post -Uri "http://localhost:3000/rag/search" -Headers @{ Authorization = "Bearer $token" } -ContentType "application/json" -Body '{"query":"documento de teste criado pelo script","limit":5}' | ConvertTo-Json -Depth 5
+   ```
+
+## Critério de conclusão da Fase 4
+
+- [x] Índices HNSW (`pgvector`) e GIN (Full-Text Search) criados via migrações SQL.
+- [x] Coluna `document_chunks.embedding` padronizada em `vector(768)`.
+- [x] Provedor de embeddings configurável (`mock` determinístico para dev local e `gemini`).
+- [x] Job `embed-document` no Worker e script `index:existing` para indexação retroativa.
+- [x] Endpoint `POST /rag/search` com busca híbrida (RRF), autenticação JWT e isolamento por organização.
+
+**Status: concluída.**
+
+---
+
 ## Próxima fase
 
-A **Fase 4** adicionará a geração de embeddings vetoriais com **OpenAI text-embedding-3-small**, indexação HNSW no **pgvector**, pipeline de busca semântica (vetorial + filtros relacionais por tenant) e re-ranking de contexto para o RAG.
+A **Fase 5** adicionará o módulo de **Chat com streaming (SSE)** integrando o contexto recuperado pelo RAG na geração de respostas com citações de fontes.

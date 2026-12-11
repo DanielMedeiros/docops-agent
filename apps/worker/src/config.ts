@@ -12,8 +12,9 @@ loadEnv({ path: rootEnvPath });
 const configSchema = z.object({
     DATABASE_URL: z.string().min(1),
     REDIS_URL: z.string().min(1),
-    OPENAI_API_KEY: z.string().min(1),
-    OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
+    EMBEDDING_PROVIDER: z.enum(["mock", "gemini"]).default("mock"),
+    GEMINI_API_KEY: z.string().optional().default(""),
+    GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
     UPLOAD_DIR: z.string().default("./uploads"),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });

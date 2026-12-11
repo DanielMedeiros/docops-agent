@@ -33,11 +33,13 @@ const configSchema = z.object({
 
     UPLOAD_DIR: z.string().default("./uploads"),
 
-    OPENAI_API_KEY: z.string().min(1),
+    EMBEDDING_PROVIDER: z.enum(["mock", "gemini"]).default("mock"),
 
-    OPENAI_EMBEDDING_MODEL: z.string().default("text-embedding-3-small"),
+    GEMINI_API_KEY: z.string().optional().default(""),
 
-    OPENAI_CHAT_MODEL: z.string().default("gpt-4o-mini"),
+    GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
+
+    GEMINI_CHAT_MODEL: z.string().default("gemini-1.5-flash"),
 
     LOG_LEVEL: z
         .enum(["fatal", "error", "warn", "info", "debug", "trace"])
