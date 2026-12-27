@@ -16,6 +16,7 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
 import { documentsRoutes } from "./modules/documents/documents.routes.js";
 import { ragRoutes } from "./modules/rag/rag.routes.js";
+import { chatRoutes } from "./modules/chat/chat.routes.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
     const app = Fastify({
@@ -90,6 +91,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     app.register(usersRoutes, { prefix: "/users" });
     app.register(documentsRoutes, { prefix: "/documents" });
     app.register(ragRoutes, { prefix: "/rag" });
+    app.register(chatRoutes, { prefix: "/chat" });
 
     app.setErrorHandler((error, request, reply) => {
         if (error instanceof ZodError) {

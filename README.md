@@ -8,7 +8,7 @@ Assistente de documentação com RAG e ações seguras. Este projeto será desen
 - [x] **Fase 2 — Autenticação, RBAC e estrutura base da API**
 - [x] **Fase 3 — Upload e processamento assíncrono de documentos**
 - [x] **Fase 4 — RAG com PostgreSQL e pgvector**
-- [ ] Fase 5 — Chat com streaming
+- [x] **Fase 5 — Chat com streaming**
 - [ ] Fase 6 — Tool calling, validação e aprovação de ações
 - [ ] Fase 7 — Observabilidade
 - [ ] Fase 8 — Segurança avançada e testes
@@ -623,6 +623,77 @@ Com a infraestrutura Docker, a API (`npm run dev:api`) e o Worker (`npm run dev:
 
 ---
 
+# Fase 5 — Chat com streaming
+
+## Objetivo
+
+Implementar o módulo de conversação com persistência multi-tenant, recuperação automática de contexto via RAG e resposta incremental em tempo real via **Server-Sent Events (SSE)**:
+
+- **Persistência no PostgreSQL (`migrations/005_chat.sql`)**:
+  - `conversations`: conversas isoladas por `organization_id` e `user_id`.
+  - `messages`: mensagens com `role` (`user`, `assistant`, `system`), conteúdo, `sources` (JSONB com citações dos chunks recuperados) e `metadata` (provedor, modelo, contagem de chunks e latência).
+- **Provedor de chat configurável (`CHAT_PROVIDER`)**:
+  - `mock` (padrão para desenvolvimento local): gera respostas determinísticas em streaming com citações `[1]`, `[2]` dos chunks recuperados pelo RAG, permitindo testar o fluxo SSE de ponta a ponta sem dependência externa.
+  - `gemini`: integração via `@google/generative-ai` usando `GEMINI_API_KEY` e `GEMINI_CHAT_MODEL` com `systemInstruction` e `sendMessageStream`.
+- **RBAC granular**: nova permissão `chat:use` atribuída aos papéis `admin`, `manager` e `member`.
+- **Tratamento seguro de streaming SSE**: uso de `reply.hijack()`, headers `text/event-stream` e `Cache-Control: no-cache, no-transform`, CORS explícito compatível com `CORS_ORIGIN`, cancelamento via `AbortController` no evento `close` de `reply.raw` e emissão de evento `error` padronizado sem expor stack trace.
+
+## Variáveis de ambiente da Fase 5
+
+```env
+# LLM Provider (mock | gemini)
+EMBEDDING_PROVIDER=mock
+CHAT_PROVIDER=mock
+GEMINI_API_KEY=
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+GEMINI_CHAT_MODEL=gemini-1.5-flash
+```
+
+## Endpoints de Chat
+
+| Método | Endpoint | Protegido? | Permissão / Requisito | Descrição |
+| --- | --- | :---: | --- | --- |
+| `POST` | `/chat/stream` | Sim | `chat:use` | Envia mensagem e retorna resposta em streaming SSE com citações do RAG |
+| `POST` | `/chat` | Sim | `chat:use` | Versão síncrona (JSON) retornando conversa, mensagens e fontes |
+| `GET` | `/chat/conversations` | Sim | `chat:use` | Lista conversas do usuário autenticado na organização |
+| `GET` | `/chat/conversations/:conversationId/messages` | Sim | `chat:use` | Retorna os detalhes da conversa e o histórico ordenado de mensagens |
+| `DELETE` | `/chat/conversations/:conversationId` | Sim | `chat:use` | Remove uma conversa e suas mensagens (cascata) |
+
+### Eventos SSE emitidos por `POST /chat/stream`
+
+- `meta`: `{ conversationId, userMessageId, provider, model }`
+- `sources`: `{ sources: [{ chunkId, documentId, documentName, chunkIndex, score, excerpt }] }`
+- `token`: `{ token }` (emitido incrementalmente)
+- `done`: `{ conversationId, messageId, content, sources, metadata }`
+- `error`: `{ code, message }` (em caso de falha durante a geração)
+
+## Como testar a Fase 5
+
+Com Docker, API (`npm run dev:api`) e Worker (`npm run dev:worker`) em execução:
+
+1. Aplicar as migrações mais recentes:
+   ```powershell
+   npm run db:migrate
+   ```
+
+2. Executar o script automatizado de validação da Fase 5:
+   ```powershell
+   .\test-fase-5.ps1
+   ```
+
+## Critério de conclusão da Fase 5
+
+- [x] Migração SQL `005_chat.sql` criando `conversations` e `messages` com índices por tenant/usuário.
+- [x] Permissão `chat:use` configurada na matriz de RBAC.
+- [x] Provedor de chat configurável (`mock` e `gemini`) com `systemInstruction` e citações `[1]`, `[2]`.
+- [x] Endpoints `/chat/stream` (SSE), `/chat`, `/chat/conversations`, `/chat/conversations/:id/messages` e `DELETE /chat/conversations/:id`.
+- [x] Cancelamento via `AbortController` no encerramento da resposta e isolamento multi-tenant.
+- [x] Script `test-fase-5.ps1` validando streaming SSE, continuidade, histórico, isolamento, segurança (401/400) e exclusão.
+
+**Status: concluída.**
+
+---
+
 ## Próxima fase
 
-A **Fase 5** adicionará o módulo de **Chat com streaming (SSE)** integrando o contexto recuperado pelo RAG na geração de respostas com citações de fontes.
+A **Fase 6** adicionará **Tool calling, validação e aprovação de ações**, com definição de ferramentas seguras em `packages/tools`, validação de argumentos com Zod, fluxo de aprovação humana e auditoria em `audit_logs`.

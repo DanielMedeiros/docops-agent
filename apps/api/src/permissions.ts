@@ -10,6 +10,7 @@ export type Permission =
     | "documents:create"
     | "documents:update"
     | "documents:delete"
+    | "chat:use"
     | "tools:execute"
     | "audit:read";
 
@@ -24,6 +25,7 @@ export const rolePermissions: Record<UserRole, Permission[]> = {
         "documents:create",
         "documents:update",
         "documents:delete",
+        "chat:use",
         "tools:execute",
         "audit:read"
     ],
@@ -36,12 +38,14 @@ export const rolePermissions: Record<UserRole, Permission[]> = {
         "documents:read",
         "documents:create",
         "documents:update",
+        "chat:use",
         "tools:execute"
     ],
 
     member: [
         "organization:read",
-        "documents:read"
+        "documents:read",
+        "chat:use"
     ]
 };
 

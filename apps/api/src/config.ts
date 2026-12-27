@@ -35,6 +35,8 @@ const configSchema = z.object({
 
     EMBEDDING_PROVIDER: z.enum(["mock", "gemini"]).default("mock"),
 
+    CHAT_PROVIDER: z.enum(["mock", "gemini"]).default("mock"),
+
     GEMINI_API_KEY: z.string().optional().default(""),
 
     GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
