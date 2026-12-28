@@ -12,6 +12,7 @@ export type Permission =
     | "documents:delete"
     | "chat:use"
     | "tools:execute"
+    | "tools:approve"
     | "audit:read";
 
 export const rolePermissions: Record<UserRole, Permission[]> = {
@@ -27,6 +28,7 @@ export const rolePermissions: Record<UserRole, Permission[]> = {
         "documents:delete",
         "chat:use",
         "tools:execute",
+        "tools:approve",
         "audit:read"
     ],
 

@@ -4,10 +4,26 @@ import { db } from "../db.js";
 async function seed(): Promise<void> {
     const organizationName = "DocOps Demo";
     const organizationSlug = "docops-demo";
-    const userName = "Administrador";
-    const userEmail = "admin@docops.local";
-    const userPassword = "Admin123456!";
-    const passwordHash = await bcrypt.hash(userPassword, 12);
+    const demoUsers = [
+        {
+            name: "Administrador",
+            email: "admin@docops.local",
+            password: "Admin123456!",
+            role: "admin" as const,
+        },
+        {
+            name: "Gerente",
+            email: "manager@docops.local",
+            password: "Manager123456!",
+            role: "manager" as const,
+        },
+        {
+            name: "Membro",
+            email: "member@docops.local",
+            password: "Member123456!",
+            role: "member" as const,
+        },
+    ];
 
     const client = await db.connect();
 
@@ -29,36 +45,44 @@ async function seed(): Promise<void> {
 
         const organizationId = organizationResult.rows[0].id;
 
-        await client.query(
-            `
-        INSERT INTO users (
-          organization_id,
-          name,
-          email,
-          password_hash,
-          role
-        )
-        VALUES ($1, $2, $3, $4, 'admin')
-        ON CONFLICT (organization_id, email)
-        DO UPDATE SET
-          name = EXCLUDED.name,
-          password_hash = EXCLUDED.password_hash,
-          role = 'admin',
-          is_active = TRUE
-      `,
-            [
-                organizationId,
-                userName,
-                userEmail,
-                passwordHash
-            ]
-        );
+        for (const demoUser of demoUsers) {
+            const passwordHash = await bcrypt.hash(demoUser.password, 12);
+
+            await client.query(
+                `
+            INSERT INTO users (
+              organization_id,
+              name,
+              email,
+              password_hash,
+              role
+            )
+            VALUES ($1, $2, $3, $4, $5::user_role)
+            ON CONFLICT (organization_id, email)
+            DO UPDATE SET
+              name = EXCLUDED.name,
+              password_hash = EXCLUDED.password_hash,
+              role = EXCLUDED.role,
+              is_active = TRUE
+          `,
+                [
+                    organizationId,
+                    demoUser.name,
+                    demoUser.email,
+                    passwordHash,
+                    demoUser.role,
+                ]
+            );
+        }
 
         await client.query("COMMIT");
 
         console.log("Seed executado com sucesso.");
-        console.log(`E-mail: ${userEmail}`);
-        console.log(`Senha: ${userPassword}`);
+        for (const demoUser of demoUsers) {
+            console.log(
+                `[${demoUser.role}] E-mail: ${demoUser.email} | Senha: ${demoUser.password}`
+            );
+        }
     } catch (error) {
         await client.query("ROLLBACK");
         throw error;

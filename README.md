@@ -9,7 +9,7 @@ Assistente de documentação com RAG e ações seguras. Este projeto será desen
 - [x] **Fase 3 — Upload e processamento assíncrono de documentos**
 - [x] **Fase 4 — RAG com PostgreSQL e pgvector**
 - [x] **Fase 5 — Chat com streaming**
-- [ ] Fase 6 — Tool calling, validação e aprovação de ações
+- [x] **Fase 6 — Tool calling, validação e aprovação de ações**
 - [ ] Fase 7 — Observabilidade
 - [ ] Fase 8 — Segurança avançada e testes
 
@@ -694,6 +694,71 @@ Com Docker, API (`npm run dev:api`) e Worker (`npm run dev:worker`) em execuçã
 
 ---
 
+# Fase 6 — Tool calling, validação e aprovação de ações
+
+## Objetivo
+
+Implementar execução controlada de ferramentas sobre o domínio do DocOps Agent com validação estrita de argumentos via **Zod**, classificação por nível de risco, fluxo de aprovação humana atômico contra condições de corrida e trilha completa de auditoria em `audit_logs`:
+
+- **Persistência (`migrations/006_tool_executions.sql`)**:
+  - Tabela `tool_executions` rastreando solicitante (`requested_by`), aprovador (`approved_by`), nível de risco (`low`, `medium`, `high`), status (`pending_approval`, `approved`, `rejected`, `executed`, `failed`), argumentos, resultado, motivo de decisão e timestamps.
+- **RBAC granular**:
+  - Nova permissão `tools:approve` concedida exclusivamente ao papel `admin`.
+  - Permissão `tools:execute` mantida para `admin` e `manager` (`member` recebe `403`).
+- **Usuários de demonstração no seed**:
+  - `admin@docops.local` / `Admin123456!` (`admin`)
+  - `manager@docops.local` / `Manager123456!` (`manager`)
+  - `member@docops.local` / `Member123456!` (`member`)
+- **Auditoria completa**: todas as transições gravam em `audit_logs` (`tool.requested`, `tool.approved`, `tool.rejected`, `tool.executed`, `tool.failed`).
+
+## Catálogo de Ferramentas
+
+| Ferramenta | Risco | Requer aprovação? | Descrição |
+| --- | :---: | :---: | --- |
+| `search_documents` | `low` | Não | Executa busca híbrida (vetorial + full-text) nos documentos da organização |
+| `get_document_status` | `low` | Não | Consulta status e contagem de chunks/embeddings de um documento |
+| `reindex_document` | `medium` | Sim | Limpa embeddings de documento `completed` e reenfileira job `embed-document` |
+| `delete_document` | `high` | Sim | Remove permanentemente um documento e seus chunks (cascata) |
+
+## Endpoints de Tools
+
+| Método | Endpoint | Protegido? | Permissão / Requisito | Descrição |
+| --- | --- | :---: | --- | --- |
+| `GET` | `/tools` | Sim | `tools:execute` | Lista o catálogo de ferramentas, riscos e metadados de parâmetros |
+| `POST` | `/tools/execute` | Sim | `tools:execute` | Valida e executa imediatamente (`200`) ou cria pendência de aprovação (`202`) |
+| `GET` | `/tools/executions` | Sim | `tools:execute` | Lista execuções da organização (filtro opcional por `status`) |
+| `GET` | `/tools/executions/:executionId` | Sim | `tools:execute` | Detalha uma execução específica da organização |
+| `POST` | `/tools/executions/:executionId/approve` | Sim | `tools:approve` | Aprova atomicamente uma execução `pending_approval` e a executa |
+| `POST` | `/tools/executions/:executionId/reject` | Sim | `tools:approve` | Rejeita atomicamente uma execução `pending_approval` |
+
+## Como testar a Fase 6
+
+Com Docker, API (`npm run dev:api`) e Worker (`npm run dev:worker`) em execução:
+
+1. Aplicar as migrações e popular os usuários de demonstração:
+   ```powershell
+   npm run db:migrate
+   npm run db:seed
+   ```
+
+2. Executar o script automatizado de validação da Fase 6:
+   ```powershell
+   .\test-fase-6.ps1
+   ```
+
+## Critério de conclusão da Fase 6
+
+- [x] Migração SQL `006_tool_executions.sql` criando a tabela `tool_executions` e índices.
+- [x] Permissão `tools:approve` restrita ao papel `admin` e usuários demo no seed.
+- [x] Registro de 4 ferramentas com validação Zod estrita e classificação de risco.
+- [x] Aprovação/rejeição condicional atômica prevenindo double-approval (`409`).
+- [x] Auditoria em `audit_logs` e isolamento multi-tenant.
+- [x] Script `test-fase-6.ps1` validando RBAC, validação, baixo risco, rejeição, aprovação, reindexação, exclusão e isolamento.
+
+**Status: concluída.**
+
+---
+
 ## Próxima fase
 
-A **Fase 6** adicionará **Tool calling, validação e aprovação de ações**, com definição de ferramentas seguras em `packages/tools`, validação de argumentos com Zod, fluxo de aprovação humana e auditoria em `audit_logs`.
+A **Fase 7** adicionará **Observabilidade** com OpenTelemetry exportando traces para o **Jaeger**, correlação de `traceId` nos logs estruturados e métricas operacionais básicas.
